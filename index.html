@@ -93,7 +93,16 @@ footer{border-top:1px solid var(--line);padding:40px 0 24px}
 .img-sq{display:block;width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:24px}
 .img-card{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;object-position:50% 55%;border-radius:24px}
 .gallery{width:100%;margin:0;padding:24px 0 72px;overflow:hidden}
-.gallery-marquee{overflow:hidden}
+.gallery-marquee{
+  overflow-x:auto;overflow-y:hidden;
+  scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior-x:contain;
+  cursor:grab;
+}
+.gallery-marquee::-webkit-scrollbar{display:none}
+.gallery-marquee.dragging{cursor:grabbing;user-select:none}
+.gallery-track{display:flex;width:max-content;padding-left:24px}
 .gallery-track{display:flex;width:max-content;padding-left:24px;animation:gallery-scroll 45s linear infinite;will-change:transform}
 .gallery-set{display:flex;gap:24px;padding-right:24px}
 .gallery-set picture{flex:0 0 auto;display:block;width:calc((min(1180px,100vw) - 72px) / 2)}
@@ -633,6 +642,70 @@ document.querySelectorAll('.carousel').forEach(c=>{
     if(e.key==='ArrowLeft')step(-1);
     if(e.key==='ArrowRight')step(1);
   });
+})();
+
+(function(){
+  const m=document.querySelector('.gallery-marquee');
+  if(!m||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  const sets=m.querySelectorAll('.gallery-set');
+  const SPEED=40;            // px/сек
+  const RESUME_DELAY=2500;   // мс бездействия до возврата автопрокрутки
+  let loopW=0,pos=0,playing=true,visible=true,last=0,timer=0;
+
+  const measure=()=>{loopW=sets[1].offsetLeft-sets[0].offsetLeft};
+  const wrap=()=>{
+    if(!loopW)return;
+    if(m.scrollLeft>=loopW)m.scrollLeft-=loopW;
+    else if(m.scrollLeft<=0)m.scrollLeft+=loopW;
+  };
+  const pause=()=>{playing=false;clearTimeout(timer)};
+  const resumeLater=()=>{
+    clearTimeout(timer);
+    timer=setTimeout(()=>{pos=m.scrollLeft;playing=true},RESUME_DELAY);
+  };
+
+  function tick(t){
+    const dt=Math.min(64,t-(last||t));last=t;
+    if(playing&&visible&&loopW){
+      pos+=SPEED*dt/1000;
+      if(pos>=loopW)pos-=loopW;
+      m.scrollLeft=pos;
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // пользовательский ввод
+  ['touchstart','wheel'].forEach(e=>m.addEventListener(e,()=>{pause();resumeLater()},{passive:true}));
+  m.addEventListener('scroll',()=>{
+    if(playing)return;
+    wrap();            // бесконечная лента в обе стороны
+    resumeLater();     // таймер сбрасывается, пока идёт инерция
+  },{passive:true});
+
+  // перетаскивание мышью
+  let down=false,sx=0,sl=0;
+  m.addEventListener('pointerdown',e=>{
+    if(e.pointerType!=='mouse')return;
+    down=true;sx=e.clientX;sl=m.scrollLeft;pause();
+    m.classList.add('dragging');m.setPointerCapture(e.pointerId);
+  });
+  m.addEventListener('pointermove',e=>{if(down)m.scrollLeft=sl-(e.clientX-sx)});
+  const end=()=>{if(!down)return;down=false;m.classList.remove('dragging');resumeLater()};
+  m.addEventListener('pointerup',end);
+  m.addEventListener('pointercancel',end);
+
+  // пауза при наведении мыши
+  m.addEventListener('mouseenter',pause);
+  m.addEventListener('mouseleave',()=>{if(!down)resumeLater()});
+
+  // не крутить, когда секция вне экрана
+  new IntersectionObserver(([x])=>{visible=x.isIntersecting;if(visible)pos=m.scrollLeft}).observe(m);
+
+  addEventListener('resize',measure);
+  addEventListener('load',measure);
+  m.querySelectorAll('img').forEach(i=>i.addEventListener('load',measure));
+  measure();
+  requestAnimationFrame(tick);
 })();
 
 </script>
